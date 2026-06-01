@@ -1,0 +1,162 @@
+// Web Audio API procedural sound engine for retro tetris chimes
+
+let audioCtx: AudioContext | null = null;
+let soundEnabled = true;
+
+export function initAudio() {
+  if (!audioCtx) {
+    try {
+      const AudioCtxClass = window.AudioContext || (window as any).webkitAudioContext;
+      audioCtx = new AudioCtxClass();
+    } catch (e) {
+      console.warn("Web Audio API is not supported in this browser.", e);
+    }
+  }
+  if (audioCtx && audioCtx.state === 'suspended') {
+    audioCtx.resume();
+  }
+}
+
+export function toggleSound() {
+  soundEnabled = !soundEnabled;
+  return soundEnabled;
+}
+
+export function isSoundEnabled() {
+  return soundEnabled;
+}
+
+// Utility to create oscillator, amp node, and connect them
+function playTone(freq: number, type: OscillatorType, duration: number, volume: number, endFreq?: number) {
+  if (!soundEnabled) return;
+  initAudio();
+  if (!audioCtx || audioCtx.state === 'suspended') return;
+
+  try {
+    const osc = audioCtx.createOscillator();
+    const gainNode = audioCtx.createGain();
+
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+    
+    if (endFreq) {
+      osc.frequency.exponentialRampToValueAtTime(endFreq, audioCtx.currentTime + duration);
+    }
+
+    gainNode.gain.setValueAtTime(volume, audioCtx.currentTime);
+    gainNode.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+
+    osc.connect(gainNode);
+    gainNode.connect(audioCtx.destination);
+
+    osc.start();
+    osc.stop(audioCtx.currentTime + duration);
+  } catch (e) {
+    // silent catch to ensure game gameplay doesn't break
+    console.error("Audio playback error:", e);
+  }
+}
+
+/**
+ * Play move/rotate block sound
+ */
+export function playMoveSound() {
+  // short, crisp low-volume high-pass click
+  playTone(350, 'triangle', 0.05, 0.1, 150);
+}
+
+/**
+ * Play rotate block sound (slightly different pitch)
+ */
+export function playRotateSound() {
+  playTone(440, 'triangle', 0.08, 0.15, 600);
+}
+
+/**
+ * Play hard drop slam
+ */
+export function playDropSound() {
+  // rapid downward laser sound
+  playTone(300, 'sawtooth', 0.12, 0.2, 40);
+}
+
+/**
+ * Play standard line clear sound
+ */
+export function playLineClearSound(lineCount: number) {
+  if (!soundEnabled) return;
+  initAudio();
+  if (!audioCtx || audioCtx.state === 'suspended') return;
+
+  try {
+    // More line clears = deeper/richer chords
+    const baseFreq = 523.25; // C5
+    const duration = 0.35;
+    
+    const playChordTone = (freq: number, delay: number) => {
+      if (!audioCtx) return;
+      const osc = audioCtx.createOscillator();
+      const gainNode = audioCtx.createGain();
+      
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, audioCtx.currentTime + delay);
+      gainNode.gain.setValueAtTime(0.0, audioCtx.currentTime);
+      gainNode.gain.linearRampToValueAtTime(0.12, audioCtx.currentTime + delay + 0.02);
+      gainNode.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + delay + duration);
+      
+      osc.connect(gainNode);
+      gainNode.connect(audioCtx.destination);
+      
+      osc.start(audioCtx.currentTime + delay);
+      osc.stop(audioCtx.currentTime + delay + duration);
+    };
+
+    if (lineCount >= 4) {
+      // Epically rich chords for Tetris! (C major 7 or C9)
+      playChordTone(523.25, 0);     // C5
+      playChordTone(659.25, 0.04);  // E5
+      playChordTone(783.99, 0.08);  // G5
+      playChordTone(987.77, 0.12);  // B5
+      playChordTone(1046.50, 0.16); // C6
+    } else {
+      // standard line clears
+      playChordTone(523.25, 0); // C5
+      if (lineCount > 1) playChordTone(659.25, 0.06); // E5
+      if (lineCount > 2) playChordTone(783.99, 0.12); // G5
+    }
+  } catch (e) {
+    console.error("Audio play error", e);
+  }
+}
+
+/**
+ * Play high-pitched exciting level-up melody
+ */
+export function playLevelUpSound() {
+  if (!soundEnabled) return;
+  initAudio();
+  if (!audioCtx) return;
+  
+  const notes = [523.25, 659.25, 783.99, 1046.50]; // C5, E5, G5, C6
+  notes.forEach((freq, idx) => {
+    setTimeout(() => {
+      playTone(freq, 'sine', 0.15, 0.15, freq * 1.05);
+    }, idx * 100);
+  });
+}
+
+/**
+ * Play game over chime (sad minor chord/slide down)
+ */
+export function playGameOverSound() {
+  if (!soundEnabled) return;
+  initAudio();
+  if (!audioCtx) return;
+
+  const notes = [440, 415.30, 392, 349.23]; // Descending sad tone
+  notes.forEach((freq, idx) => {
+    setTimeout(() => {
+      playTone(freq, 'sawtooth', 0.2, 0.12, freq * 0.8);
+    }, idx * 150);
+  });
+}
